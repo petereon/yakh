@@ -86,7 +86,7 @@ class _PlatformIndependentKeys:
         raise RuntimeError("`Keys` class cannot be instatiated")
 
 
-if platform.startswith(("linux", "darwin", "freebsd")):
+if platform.startswith(("linux", "darwin", "freebsd", "android")):
 
     class Keys(_PlatformIndependentKeys):
         UP_ARROW = (27, 91, 65)
