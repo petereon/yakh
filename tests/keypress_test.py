@@ -1,3 +1,5 @@
+from pathlib import Path
+from runpy import run_path
 from unittest import mock
 import pytest
 from yakh import get_key
@@ -5,7 +7,7 @@ from sys import platform
 
 from yakh.key import Keys
 
-if platform.startswith(("linux", "darwin", "freebsd")):
+if platform.startswith(("linux", "darwin", "freebsd", "android")):
 
     keys_mapping = {
         "\x01": Keys.CTRL_A,
@@ -116,3 +118,35 @@ elif platform in ("win32", "cygwin"):
             assert get_key() == key_repr
 else:
     raise NotImplementedError(f"Platform `{platform}` is not supported")
+
+
+@pytest.mark.parametrize("platform_name", ["android", "linux", "darwin", "freebsd13"])
+def test_unix_key_mapping_for_platform(platform_name):
+    # Execute an isolated copy of the module so the real Keys class and the
+    # host platform's key capture tests are not modified.
+    key_module = Path(__file__).resolve().parents[1] / "yakh" / "key" / "_key.py"
+    with mock.patch("sys.platform", platform_name):
+        keys = run_path(str(key_module))["Keys"]
+
+    assert keys.UP_ARROW == (27, 91, 65)
+    assert keys.DOWN_ARROW == (27, 91, 66)
+    assert keys.BACKSPACE == (127,)
+    assert keys.DELETE == (27, 91, 51, 126)
+    assert keys.ENTER == (13,)
+
+
+@pytest.mark.parametrize("platform_name", ["win32", "cygwin"])
+def test_windows_key_mapping_for_platform(platform_name):
+    key_module = Path(__file__).resolve().parents[1] / "yakh" / "key" / "_key.py"
+    with mock.patch("sys.platform", platform_name):
+        keys = run_path(str(key_module))["Keys"]
+
+    assert keys.UP_ARROW == (224, 72)
+    assert keys.BACKSPACE == (8,)
+    assert keys.ENTER == (13,)
+
+
+def test_unknown_platform_is_unsupported():
+    key_module = Path(__file__).resolve().parents[1] / "yakh" / "key" / "_key.py"
+    with mock.patch("sys.platform", "unknown"), pytest.raises(NotImplementedError):
+        run_path(str(key_module))
