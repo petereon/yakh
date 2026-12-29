@@ -27,7 +27,8 @@ while key not in ['q', Keys.ENTER]:
         print(key)
 ```
 
-yakh is dead-simple, there is only one function `get_key()` which takes no arguments and blocks until a key is pressed.
+`get_key()` blocks until a key is pressed. `poll_key()` returns the next available
+keypress immediately, or `None` when there is no input.
 
 For each keypress it creates an instance of [`Key`](./yakh/key/_key.py#L7) which holds:
 
