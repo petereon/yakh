@@ -120,6 +120,46 @@ else:
     raise NotImplementedError(f"Platform `{platform}` is not supported")
 
 
+@pytest.mark.skipif(not platform.startswith(("linux", "darwin", "freebsd")),
+                    reason="requires a Unix pseudo-terminal")
+def test_poll_key_reads_ready_input_and_restores_the_terminal():
+    import fcntl
+    import os
+    import pty
+    import termios
+
+    from yakh import poll_key
+
+    master, slave = pty.openpty()
+    try:
+        with os.fdopen(slave, encoding="utf-8") as terminal:
+            original_settings = termios.tcgetattr(terminal.fileno())
+            original_flags = fcntl.fcntl(terminal.fileno(), fcntl.F_GETFL)
+            with mock.patch("yakh._yakh.sys.stdin", terminal):
+                assert poll_key() is None
+                os.write(master, b"x\x1b[A")
+                assert poll_key() == "x"
+                assert get_key() == Keys.UP_ARROW
+                assert poll_key() is None
+            assert termios.tcgetattr(terminal.fileno()) == original_settings
+            assert fcntl.fcntl(terminal.fileno(), fcntl.F_GETFL) == original_flags
+    finally:
+        os.close(master)
+
+
+@pytest.mark.skipif(platform not in ("win32", "cygwin"),
+                    reason="requires the Windows console backend")
+def test_poll_key_checks_windows_console_before_reading():
+    from yakh import poll_key
+
+    with mock.patch("yakh._yakh.msvcrt.kbhit", side_effect=[False, True]), mock.patch(
+        "yakh._yakh.msvcrt.getwch", side_effect=["à", "H"]
+    ) as read_key:
+        assert poll_key() is None
+        read_key.assert_not_called()
+        assert poll_key() == Keys.UP_ARROW
+
+
 @pytest.mark.parametrize("platform_name", ["android", "linux", "darwin", "freebsd13"])
 def test_unix_key_mapping_for_platform(platform_name):
     # Execute an isolated copy of the module so the real Keys class and the

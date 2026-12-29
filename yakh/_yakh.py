@@ -1,6 +1,6 @@
 import select
 import sys
-from typing import List
+from typing import List, Optional
 from yakh.key._key import Key
 
 try:
@@ -29,15 +29,18 @@ try:
         result.extend(list(text))
         return result
 
-    def __get_key() -> str:
+    def __get_key(blocking: bool) -> Optional[str]:
         fd_input = sys.stdin.fileno()
         term_attr = termios.tcgetattr(fd_input)
         fl = fcntl.fcntl(fd_input, fcntl.F_GETFL)
         fcntl.fcntl(fd_input, fcntl.F_SETFL, fl | os.O_NONBLOCK)
-        tty.setraw(fd_input)
         ch_str = ""
         try:
-            select.select([sys.stdin], [], [], None)
+            # Preserve keypresses already queued before switching to raw mode.
+            tty.setraw(fd_input, termios.TCSANOW)
+            ready, _, _ = select.select([sys.stdin], [], [], None if blocking else 0)
+            if not ready:
+                return None
             while True:
                 ch_stri = sys.stdin.read(1)
                 if ch_stri == "":
@@ -48,20 +51,20 @@ try:
         finally:
             termios.tcsetattr(fd_input, termios.TCSADRAIN, term_attr)
             fcntl.fcntl(fd_input, fcntl.F_SETFL, fl)
-        first, *rest = __break_on_char(ch_str)
+        keys = __break_on_char(ch_str)
+        if not keys:
+            return None
+        first, *rest = keys
         __unconsumed_chars.extend(rest)
         return first
 
-    def get_key() -> Key:
-        """Returns a `Key` instance representing a keypress
-
-        Returns:
-            Key: Represents a keypress
-        """
-        if not __unconsumed_chars:
-            ch_str = __get_key()
-        else:
+    def __read_key(blocking: bool) -> Optional[Key]:
+        if __unconsumed_chars:
             ch_str = __unconsumed_chars.pop(0)
+        else:
+            ch_str = __get_key(blocking)
+        if ch_str is None:
+            return None
 
         ch_ord = tuple(map(ord, ch_str))
         return Key(ch_str, ch_ord, ch_str.isprintable() or ch_ord in [(13,), (27, 13)])
@@ -70,15 +73,24 @@ except ImportError:
 
     import msvcrt
 
-    def get_key() -> Key:
-        """Returns a `Key` instance representing a keypress
-
-        Returns:
-            Key: Represents a keypress
-        """
-
+    def __read_key(blocking: bool) -> Optional[Key]:
+        if not blocking and not msvcrt.kbhit():
+            return None
         ch_str = msvcrt.getwch()
         if ch_str in ["à", "\x00"]:
             ch_str += msvcrt.getwch()
         ch_ord = tuple(map(ord, ch_str))
         return Key(ch_str, ch_ord, ch_str.isprintable())
+
+
+def get_key() -> Key:
+    """Wait for and return the next keypress."""
+    key = __read_key(blocking=True)
+    if key is None:
+        raise EOFError("standard input closed before a keypress was read")
+    return key
+
+
+def poll_key() -> Optional[Key]:
+    """Return the next available keypress, or None if there is no input."""
+    return __read_key(blocking=False)
